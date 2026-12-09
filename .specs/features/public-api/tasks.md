@@ -104,8 +104,8 @@ permission, deviceId, trackEvent) logging `[notti-demo]` lines; iOS simulator ru
 
 **Done when**:
 
-- [ ] iOS build + simulator launch with no JS error; an automatic "smoke" sequence on launch (as in the spikes) logs each method's return
-- [ ] Android build green (runtime pending B-001)
+- [ ] Build and launch on the iOS simulator, then tap **Run all actions** and check the console for each result.
+- [x] Build and launch the Android demo with the example config, then run all actions on an API 35 emulator.
 
 **Tests**: build · **Gate**: ios + android
 **Commit**: `chore(demo): exercise the public API`

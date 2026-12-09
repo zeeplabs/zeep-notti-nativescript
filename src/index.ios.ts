@@ -9,6 +9,11 @@ export type {
   NottiInAppMessagesApi,
   NottiUserApi,
 } from './notti';
-export type { NotificationPayload, NottiInAppAction, NottiInAppClick } from './native/types';
+export type {
+  DeliveredNotificationPayload,
+  NotificationPayload,
+  NottiInAppAction,
+  NottiInAppClick,
+} from './native/types';
 
 export const Notti = createNotti(createIosNative());

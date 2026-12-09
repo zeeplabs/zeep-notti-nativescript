@@ -2,16 +2,17 @@ import { EventData, Observable } from '@nativescript/core'
 
 import { actions, runAction, runAll } from '../notti-actions'
 
-let smokeRan = false
-
 export class HomeViewModel extends Observable {
   actions = actions
+  canRunActions = true
 
-  constructor() {
-    super()
-    if (!smokeRan) {
-      smokeRan = true
-      setTimeout(() => runAll(), 0)
+  async onRunAll() {
+    if (!this.canRunActions) return
+    this.set('canRunActions', false)
+    try {
+      await runAll()
+    } finally {
+      this.set('canRunActions', true)
     }
   }
 

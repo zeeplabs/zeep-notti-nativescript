@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type {
   NativeSubscription,
-  NotificationPayload,
+  DeliveredNotificationPayload,
   NottiInAppClick,
   NottiNative,
 } from '../src/native/types';
@@ -181,7 +181,7 @@ describe('Notti.User (API-03..07, 18)', () => {
   });
 });
 
-/** A native listener method stub that keeps the attached listener and counts removals. */
+/** Model one native registration per add, including removal during delivery. */
 function listenerStub<T>() {
   const attached: ((value: T) => void)[] = [];
   let removals = 0;
@@ -190,18 +190,20 @@ function listenerStub<T>() {
     return {
       remove: () => {
         removals += 1;
+        const index = attached.indexOf(listener);
+        if (index >= 0) attached.splice(index, 1);
       },
     };
   };
   return {
     add,
     attached,
-    emit: (value: T) => attached.forEach((listener) => listener(value)),
+    emit: (value: T) => [...attached].forEach((listener) => listener(value)),
     removals: () => removals,
   };
 }
 
-const payload: NotificationPayload = { title: 'Hi', body: null, data: { screen: 'home' } };
+const payload: DeliveredNotificationPayload = { title: 'Hi', body: null, data: { screen: 'home' } };
 const click: NottiInAppClick = {
   messageId: 'm1',
   buttonId: 'b1',
@@ -213,7 +215,7 @@ describe('Notti.addEventListener (EVT-01, 06, 08, 19)', () => {
     ['notificationReceived', 'addReceivedListener'],
     ['notificationClicked', 'addClickedListener'],
   ] as const)('%s attaches one native listener and delivers payloads', (event, method) => {
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
     const { native } = fakeNative({ [method]: stub.add });
     const callback = vi.fn();
 
@@ -236,7 +238,7 @@ describe('Notti.addEventListener (EVT-01, 06, 08, 19)', () => {
   });
 
   it('attaches nothing until a listener is added (EVT-03)', () => {
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
     createNotti(fakeNative({ addClickedListener: stub.add }).native);
     expect(stub.attached).toHaveLength(0);
   });
@@ -252,45 +254,96 @@ describe('Notti.addEventListener (EVT-01, 06, 08, 19)', () => {
   });
 
   it('does not dedupe the same callback added twice (EVT-20)', () => {
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
     const notti = createNotti(fakeNative({ addReceivedListener: stub.add }).native);
     const callback = vi.fn();
 
-    notti.addEventListener('notificationReceived', callback);
+    const first = notti.addEventListener('notificationReceived', callback);
     notti.addEventListener('notificationReceived', callback);
     stub.emit(payload);
 
     expect(callback).toHaveBeenCalledTimes(2);
+    first.remove();
+    stub.emit(payload);
+    expect(callback).toHaveBeenCalledTimes(3);
   });
 });
 
 describe('subscriptions (EVT-02, 20)', () => {
   it('remove() detaches the native listener once, however often it is called', () => {
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
+    const callback = vi.fn();
     const subscription = createNotti(
       fakeNative({ addClickedListener: stub.add }).native
-    ).addEventListener('notificationClicked', () => {});
+    ).addEventListener('notificationClicked', callback);
 
     subscription.remove();
     subscription.remove();
+    stub.emit(payload);
 
     expect(stub.removals()).toBe(1);
+    expect(callback).not.toHaveBeenCalled();
   });
 
   it('remove() is safe inside the callback being delivered', () => {
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
     const notti = createNotti(fakeNative({ addClickedListener: stub.add }).native);
     const subscription = notti.addEventListener('notificationClicked', () => subscription.remove());
+    const other = vi.fn();
+    notti.addEventListener('notificationClicked', other);
 
-    expect(() => stub.emit(payload)).not.toThrow();
+    stub.emit(payload);
+    stub.emit(payload);
     expect(stub.removals()).toBe(1);
+    expect(other).toHaveBeenCalledTimes(2);
   });
 });
 
 describe('callback errors are isolated (EVT-16)', () => {
+  it('delivers to the next listener immediately and reports a later rejection', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stub = listenerStub<DeliveredNotificationPayload>();
+    const notti = createNotti(fakeNative({ addReceivedListener: stub.add }).native);
+    const failure = new Error('refresh failed');
+    const healthy = vi.fn();
+    let reject!: (reason: Error) => void;
+    const pending = new Promise<void>((_, rejectPromise) => {
+      reject = rejectPromise;
+    });
+    notti.addEventListener('notificationReceived', () => pending);
+    notti.addEventListener('notificationReceived', healthy);
+
+    stub.emit(payload);
+    expect(healthy).toHaveBeenCalledExactlyOnceWith(payload);
+    expect(error).not.toHaveBeenCalled();
+    reject(failure);
+    await Promise.resolve();
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      '[nativescript-notti] notificationReceived listener threw',
+      failure
+    );
+  });
+
+  it('reports a rejected In-App click callback', async () => {
+    const error = vi.spyOn(console, 'error').mockImplementation(() => {});
+    const stub = listenerStub<NottiInAppClick>();
+    const notti = createNotti(fakeNative({ addInAppClickListener: stub.add }).native);
+    const failure = new Error('navigation failed');
+    notti.InAppMessages.addClickListener(async () => {
+      throw failure;
+    });
+
+    stub.emit(click);
+    await Promise.resolve();
+    expect(error).toHaveBeenCalledExactlyOnceWith(
+      '[nativescript-notti] inAppClick listener threw',
+      failure
+    );
+  });
+
   it('catches a throwing callback, logs it without the payload, and keeps other listeners running', () => {
     const error = vi.spyOn(console, 'error').mockImplementation(() => {});
-    const stub = listenerStub<NotificationPayload>();
+    const stub = listenerStub<DeliveredNotificationPayload>();
     const notti = createNotti(fakeNative({ addReceivedListener: stub.add }).native);
     const healthy = vi.fn();
 
@@ -355,6 +408,7 @@ describe('Notti.InAppMessages.addClickListener (EVT-09)', () => {
     stub.emit(click);
     subscription.remove();
     subscription.remove();
+    stub.emit(click);
 
     expect(callback).toHaveBeenCalledExactlyOnceWith(click);
     expect(stub.removals()).toBe(1);

@@ -1,4 +1,9 @@
-import type { NotificationPayload, NottiInAppAction, NottiInAppClick, NottiNative } from './types';
+import type {
+  DeliveredNotificationPayload,
+  NottiInAppAction,
+  NottiInAppClick,
+  NottiNative,
+} from './types';
 
 const SDK_NAME = 'nativescript';
 
@@ -13,7 +18,9 @@ function toRecord(map: java.util.Map<string, string> | null): { [key: string]: s
   return record;
 }
 
-function toPayload(notification: com.zeeplabs.notti.NottiNotification): NotificationPayload {
+function toPayload(
+  notification: com.zeeplabs.notti.NottiNotification
+): DeliveredNotificationPayload {
   return {
     title: notification.getTitle() ?? null,
     body: notification.getBody() ?? null,
@@ -35,7 +42,7 @@ function toInAppClick(click: com.zeeplabs.notti.NottiInAppClick): NottiInAppClic
   };
 }
 
-function notificationListener(listener: (payload: NotificationPayload) => void) {
+function notificationListener(listener: (payload: DeliveredNotificationPayload) => void) {
   return new com.zeeplabs.notti.NottiNotificationListener({
     onNotification: (notification) => listener(toPayload(notification)),
   });

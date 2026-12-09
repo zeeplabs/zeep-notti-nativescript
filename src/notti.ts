@@ -1,6 +1,6 @@
 import type {
+  DeliveredNotificationPayload,
   NativeSubscription,
-  NotificationPayload,
   NottiInAppClick,
   NottiNative,
 } from './native/types';
@@ -11,12 +11,10 @@ export interface InitializeOptions {
   baseUrl?: string;
 }
 
-/**
- * The user's tags, email and phone, used for Notti Segments.
- * Before `initialize`, tags are dropped by the native SDK (one warning); email and phone are kept
- * and sent at registration.
- */
-export type NottiEventName = 'notificationReceived' | 'notificationClicked' | 'deviceIdChanged';
+type NotificationEventName = 'notificationReceived' | 'notificationClicked';
+export type NottiEventName = NotificationEventName | 'deviceIdChanged';
+type NotificationListener = (payload: DeliveredNotificationPayload) => void;
+type DeviceIdListener = (deviceId: string) => void;
 
 /** Returned by every listener registration. `remove()` detaches it; extra calls do nothing. */
 export interface EventSubscription {
@@ -32,6 +30,10 @@ export interface NottiInAppMessagesApi {
   addClickListener(callback: (click: NottiInAppClick) => void): EventSubscription;
 }
 
+/**
+ * The user's tags, email and phone, used for Notti Segments. Before initialization the native SDK
+ * drops tag changes with a warning and keeps email and phone until registration.
+ */
 export interface NottiUserApi {
   /** Adds or replaces one tag. */
   addTag(key: string, value: string): void;
@@ -88,26 +90,24 @@ export interface NottiApi {
    * - `notificationReceived`: a push arrived while the app runs. On iOS the first listener also gets
    *   pushes received before it was added; Android does not replay them.
    * - `notificationClicked`: the user tapped a notification while a clicked listener was attached.
-   *   A tap that arrives with none attached (usually the one that launched the app) is kept for
-   *   `getInitialNotificationClick()` instead. Each tap reaches the app exactly once, by one path.
+   *   When no listener is attached, the SDK keeps the latest tap for `getInitialNotificationClick()`.
+   *   A tap delivered to a listener is not also buffered.
    * - `deviceIdChanged`: the backend assigned a new Notti device id.
    *
-   * A callback that throws is logged with `console.error` and never breaks other listeners.
+   * Thrown errors and rejected listener promises are logged with `console.error`.
+   * Other listeners are called immediately.
    */
   addEventListener(
-    eventName: 'notificationReceived' | 'notificationClicked',
-    callback: (payload: NotificationPayload) => void
+    eventName: NotificationEventName,
+    callback: NotificationListener
   ): EventSubscription;
-  addEventListener(
-    eventName: 'deviceIdChanged',
-    callback: (deviceId: string) => void
-  ): EventSubscription;
+  addEventListener(eventName: 'deviceIdChanged', callback: DeviceIdListener): EventSubscription;
   /**
    * The notification tap kept while no `notificationClicked` listener was attached (normally the one
-   * that launched the app), once; `null` when there is none. Call it at startup and also listen for
-   * `notificationClicked`, so a launch tap is handled whichever path it takes.
+   * that launched the app), once; `null` when there is none. At startup, attach the
+   * `notificationClicked` listener before reading the pending tap.
    */
-  getInitialNotificationClick(): Promise<NotificationPayload | null>;
+  getInitialNotificationClick(): Promise<DeliveredNotificationPayload | null>;
   InAppMessages: NottiInAppMessagesApi;
   User: NottiUserApi;
 }
@@ -143,20 +143,20 @@ function stringItems(keys: unknown[]): string[] {
   return kept;
 }
 
-type PayloadCallback = (payload: NotificationPayload) => void;
-
 const EVENT_NAMES = 'notificationReceived, notificationClicked or deviceIdChanged';
 
 /**
  * Runs an app callback without letting its exception reach the native SDK's listener loop
  * (EVT-16). Logs the label and the error only, never the payload (it may hold personal data).
  */
-function guard<T>(label: string, callback: (value: T) => void): (value: T) => void {
+function guard<T>(label: string, callback: (value: T) => unknown): (value: T) => void {
+  const report = (error: unknown) => console.error(`${LOG_PREFIX} ${label} listener threw`, error);
   return (value) => {
     try {
-      callback(value);
+      const result = callback(value);
+      if (result !== undefined) void Promise.resolve(result).catch(report);
     } catch (error) {
-      console.error(`${LOG_PREFIX} ${label} listener threw`, error);
+      report(error);
     }
   };
 }
@@ -195,22 +195,23 @@ export function createNotti(native: NottiNative): NottiApi {
     setLocationSharingEnabled: (enabled) => native.setLocationSharingEnabled(enabled),
     getDeviceId: () => native.getDeviceId(),
     trackEvent: (name) => native.trackEvent(name),
-    addEventListener: ((eventName: NottiEventName, callback: (value: never) => void) => {
+    addEventListener(
+      ...[eventName, callback]:
+        [NotificationEventName, NotificationListener] | ['deviceIdChanged', DeviceIdListener]
+    ) {
       switch (eventName) {
         case 'notificationReceived':
-          return once(native.addReceivedListener(guard(eventName, callback as PayloadCallback)));
+          return once(native.addReceivedListener(guard(eventName, callback)));
         case 'notificationClicked':
-          return once(native.addClickedListener(guard(eventName, callback as PayloadCallback)));
+          return once(native.addClickedListener(guard(eventName, callback)));
         case 'deviceIdChanged':
-          return once(
-            native.addDeviceIdChangedListener(guard(eventName, callback as (id: string) => void))
-          );
+          return once(native.addDeviceIdChangedListener(guard(eventName, callback)));
         default:
           throw new TypeError(
             `${LOG_PREFIX} unknown event "${String(eventName)}"; expected ${EVENT_NAMES}`
           );
       }
-    }) as NottiApi['addEventListener'],
+    },
     getInitialNotificationClick: async () => native.takeInitialClick(),
     InAppMessages: {
       addClickListener: (callback) =>

@@ -39,17 +39,18 @@ export interface NotificationPayload {
   body?: string | null;
   data?: { [key: string]: string };
 }
+export type DeliveredNotificationPayload = Required<NotificationPayload>;
 export interface NottiInAppAction { type: 'url' | 'deeplink'; value: string }
 export interface NottiInAppClick { messageId: string; buttonId: string; action: NottiInAppAction | null }
 
 export interface NottiNative {
   // ...public-api methods...
-  addReceivedListener(listener: (payload: NotificationPayload) => void): NativeSubscription;
-  addClickedListener(listener: (payload: NotificationPayload) => void): NativeSubscription;
+  addReceivedListener(listener: (payload: DeliveredNotificationPayload) => void): NativeSubscription;
+  addClickedListener(listener: (payload: DeliveredNotificationPayload) => void): NativeSubscription;
   addDeviceIdChangedListener(listener: (deviceId: string) => void): NativeSubscription;
   addInAppClickListener(listener: (click: NottiInAppClick) => void): NativeSubscription;
   /** Native `takeInitialClick()`, mapped; `null` when none. */
-  takeInitialClick(): NotificationPayload | null;
+  takeInitialClick(): DeliveredNotificationPayload | null;
 }
 ```
 
@@ -65,13 +66,13 @@ addEventListener(name, callback): EventSubscription
   - 'deviceIdChanged'      → native.addDeviceIdChangedListener(guard(name, callback))
   - otherwise throw new TypeError(`[nativescript-notti] unknown event "${name}"; expected notificationReceived, notificationClicked or deviceIdChanged`)
   - returns once(nativeSubscription)
-getInitialNotificationClick(): Promise<NotificationPayload | null>
+getInitialNotificationClick(): Promise<DeliveredNotificationPayload | null>
   - async: return native.takeInitialClick()   (a sync native throw becomes a rejection)
 InAppMessages.addClickListener(callback) → once(native.addInAppClickListener(guard('inAppClick', callback)))
 ```
 
-- `guard(label, cb)`: `(arg) => { try { cb(arg) } catch (e) { console.error(`[nativescript-notti] ${label} listener threw`, e) } }`.
-  Never logs the payload (may hold personal data).
+- `guard(label, cb)` invokes the callback synchronously and catches throws and rejected promises. It logs only
+  the event name and error, and lets the native SDK deliver immediately to the other listeners.
 - `once(sub)`: `{ remove: () => { if (!removed) { removed = true; sub.remove() } } }`. Safe to call inside a callback.
 - Overloads typed like RN (`'deviceIdChanged'` → `(deviceId: string) => void`).
 
@@ -115,12 +116,11 @@ Mapping:
   SDK type).
 - `toAction(a)`: `null` when null; else `a.getType().name().toLowerCase()`, kept only if `url`/`deeplink`, with
   `a.getValue()`.
-- Interface implementations use the `new Interface({...})` form, same as `NottiPermissionCallback` in `public-api`
-  (runtime proof pending B-001).
+- Interface implementations use the `new Interface({...})` form, same as `NottiPermissionCallback` in `public-api`. The Android demo smoke test exercises registration and removal on an emulator.
 
 ## Public exports
 
-`index.ios.ts`/`index.android.ts`/`index.d.ts` add `NotificationPayload`, `NottiInAppAction`, `NottiInAppClick`,
+`index.ios.ts`/`index.android.ts`/`index.d.ts` export `NotificationPayload`, `DeliveredNotificationPayload`, `NottiInAppAction`, `NottiInAppClick`,
 `EventSubscription`, `NottiEventName`. `NottiApi` gains `addEventListener` (overloads), `getInitialNotificationClick`,
 `InAppMessages`.
 
@@ -136,7 +136,7 @@ Mapping:
 
 | Scenario | Handling | User impact |
 | --- | --- | --- |
-| App callback throws | caught, `console.error` (label + error, no payload) | other listeners keep working; app does not crash |
+| App callback throws or rejects | caught, `console.error` (label + error, no payload) | other listeners keep working; app does not crash |
 | Unknown event name (plain JS) | `TypeError` at `addEventListener` | programming error surfaces immediately |
 | Native class missing | sync throw (listeners) / rejection (`getInitialNotificationClick`) | install problem visible |
 

@@ -5,10 +5,11 @@
 
     <ScrollView>
         <StackLayout padding="16">
-            <Label text="Notti.initialize runs in app.ts at launch, then every method below runs once. See the console." textWrap="true" marginBottom="12" />
+            <Label text="Choose an action and check the console for its result. Running all actions also changes user data and requests notification permission." textWrap="true" marginBottom="12" />
+            <Button text="Run all actions" accessibilityLabel="Run all actions" tap="{{ onRunAll }}" isEnabled="{{ canRunActions }}" />
             <Repeater items="{{ actions }}">
                 <Repeater.itemTemplate>
-                    <Button text="{{ label }}" tap="{{ $parents['Page'].onAction }}" />
+                    <Button text="{{ label }}" tap="{{ $parents['Page'].onAction }}" isEnabled="{{ $parents['Page'].canRunActions }}" />
                 </Repeater.itemTemplate>
             </Repeater>
         </StackLayout>

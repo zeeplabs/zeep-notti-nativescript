@@ -4,14 +4,16 @@ export interface NativeSubscription {
 }
 
 /**
- * A notification as the app receives it. Delivery always fills `title`, `body` (null when the push
- * has none) and `data` ({} when empty); the optional markers keep react-native-notti code compiling.
+ * A notification shape compatible with react-native-notti, including partial payloads.
  */
 export interface NotificationPayload {
   title?: string | null;
   body?: string | null;
   data?: { [key: string]: string };
 }
+
+/** Delivered by both adapters. Missing text is null and missing data is an empty record. */
+export type DeliveredNotificationPayload = Required<NotificationPayload>;
 
 /** The link of an In-App button. Any other action (including `push_permission`) arrives as `null`. */
 export interface NottiInAppAction {
@@ -55,10 +57,12 @@ export interface NottiNative {
   setPhone(phone: string): void;
   clearPhone(): void;
   /** Each call attaches one native listener (AD-012); adapters deliver final-shape plain objects. */
-  addReceivedListener(listener: (payload: NotificationPayload) => void): NativeSubscription;
-  addClickedListener(listener: (payload: NotificationPayload) => void): NativeSubscription;
+  addReceivedListener(
+    listener: (payload: DeliveredNotificationPayload) => void
+  ): NativeSubscription;
+  addClickedListener(listener: (payload: DeliveredNotificationPayload) => void): NativeSubscription;
   addDeviceIdChangedListener(listener: (deviceId: string) => void): NativeSubscription;
   addInAppClickListener(listener: (click: NottiInAppClick) => void): NativeSubscription;
   /** The native launch click (kept while no clicked listener was attached), once; `null` when none. */
-  takeInitialClick(): NotificationPayload | null;
+  takeInitialClick(): DeliveredNotificationPayload | null;
 }

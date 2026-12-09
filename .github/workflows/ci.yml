@@ -44,6 +44,9 @@ jobs:
       - name: Run unit tests
         run: pnpm test
 
+      - name: Install and verify the packed plugin
+        run: pnpm test:package
+
   native-versions:
     runs-on: ubuntu-latest
     steps:
@@ -89,6 +92,21 @@ jobs:
       - name: Build demo for Android
         working-directory: demo
         run: pnpm exec ns build android
+
+      - name: Enable KVM for the Android emulator
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+
+      - name: Exercise the NativeScript bridge on Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        timeout-minutes: 15
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          script: bash scripts/smoke-android.sh demo/platforms/android/app/build/outputs/apk/debug/app-debug.apk
 
   build-ios:
     runs-on: macos-latest

@@ -39,6 +39,7 @@
     "lint": "eslint .",
     "typecheck": "tsc -p tsconfig.json",
     "test": "vitest run",
+    "test:package": "pnpm build && node scripts/check-package.js",
     "build": "rm -rf dist && tsc -p tsconfig.build.json && cp src/index.d.ts dist/index.d.ts",
     "prepare": "pnpm build"
   },

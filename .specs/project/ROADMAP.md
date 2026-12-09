@@ -43,7 +43,7 @@
 **events-and-in-app** - DONE except device checks (2026-11-07; T1-T6, 96 tests; merged into `main` via PR #3 on 2026-11-16; iOS simulator listeners attach/remove; Android build generated the listener proxies; B-001)
 
 - `notificationReceived`, `notificationClicked`, `deviceIdChanged` listeners with removable subscriptions
-- Cold-start initial click (take-then-listen semantics, as in RN), reload/HMR safe
+- Cold-start initial click (subscribe to live taps before consuming the buffered tap), reload/HMR safe
 - `InAppMessages.addClickListener` (unknown action types map to `null`; host opens URLs)
 - Payload normalization identical on both platforms (null vs undefined rules of RN)
 

@@ -38,18 +38,19 @@ interface NotificationPayload {
   body?: string | null;    // same
   data?: { [key: string]: string }; // always present on delivery; {} when empty
 }
+type DeliveredNotificationPayload = Required<NotificationPayload>;
 interface NottiInAppAction { type: 'url' | 'deeplink'; value: string }
 interface NottiInAppClick { messageId: string; buttonId: string; action: NottiInAppAction | null }
 interface EventSubscription { remove(): void }
 type NottiEventName = 'notificationReceived' | 'notificationClicked' | 'deviceIdChanged';
 
-Notti.addEventListener('notificationReceived' | 'notificationClicked', (p: NotificationPayload) => void): EventSubscription;
+Notti.addEventListener('notificationReceived' | 'notificationClicked', (p: DeliveredNotificationPayload) => void): EventSubscription;
 Notti.addEventListener('deviceIdChanged', (deviceId: string) => void): EventSubscription;
-Notti.getInitialNotificationClick(): Promise<NotificationPayload | null>;
+Notti.getInitialNotificationClick(): Promise<DeliveredNotificationPayload | null>;
 Notti.InAppMessages.addClickListener((click: NottiInAppClick) => void): EventSubscription;
 ```
 
-Types keep RN's optional markers (`?`) so code written against RN compiles unchanged; delivery always fills
+`NotificationPayload` keeps the optional fields of the React Native API. Delivered notifications always include
 `title`, `body` and `data` (RN A1 rule).
 
 ---
@@ -64,13 +65,13 @@ that opened the app, so that I can navigate to the right screen.
 **Acceptance Criteria**:
 
 1. WHEN the app calls `addEventListener('notificationClicked', cb)` THEN the plugin SHALL attach one native clicked
-   listener for that callback, and `cb` SHALL receive each tap the native SDK delivers to it, as a `NotificationPayload`.
+   listener for that callback, and `cb` SHALL receive each tap the native SDK delivers to it, as a `DeliveredNotificationPayload`.
 2. WHEN the returned subscription's `remove()` is called THEN the plugin SHALL remove that native listener; further
    calls to `remove()` SHALL do nothing.
 3. WHEN no JS clicked listener exists THEN the plugin SHALL have no native clicked listener attached, so the native
    SDK keeps the tap for `takeInitialClick()` (context.md).
 4. WHEN the app calls `getInitialNotificationClick()` THEN the plugin SHALL resolve with the native
-   `takeInitialClick()` result mapped to `NotificationPayload`, or `null` when there is none; a second call SHALL
+   `takeInitialClick()` result mapped to `DeliveredNotificationPayload`, or `null` when there is none; a second call SHALL
    resolve `null` unless a new tap was kept (native "once" rule).
 5. WHEN `getInitialNotificationClick()` is called before `initialize` THEN it SHALL still return what the native SDK
    kept (the native API has no initialize requirement for this call).
@@ -143,7 +144,7 @@ can open the link or deep link myself (AD-004).
 
 **Acceptance Criteria**:
 
-1. WHEN an app callback throws THEN the plugin SHALL catch it and report it with `console.error` (event name and error,
+1. WHEN an app callback throws or returns a rejected promise THEN the plugin SHALL catch it and report it with `console.error` (event name and error,
    no payload), so the exception never propagates into the native SDK's listener loop and other listeners still run.
 
 **Why P2**: an uncaught JS exception inside a native callback can terminate the NativeScript app by default
@@ -205,4 +206,4 @@ can open the link or deep link myself (AD-004).
 - [ ] Unit tests cover every EVT requirement on the facade and both adapters.
 - [ ] iOS simulator: listeners attach/remove without JS errors; `getInitialNotificationClick()` resolves `null` with no
       tap. Real push delivery and the launch tap need a device and a real `appId` (device checklist, later).
-- [ ] Android: build; runtime pending B-001.
+- [x] Android demo builds and exercises listener registration and removal on an emulator. Real push delivery needs provider credentials.

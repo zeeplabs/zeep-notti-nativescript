@@ -1,4 +1,9 @@
-import type { NotificationPayload, NottiInAppAction, NottiInAppClick, NottiNative } from './types';
+import type {
+  DeliveredNotificationPayload,
+  NottiInAppAction,
+  NottiInAppClick,
+  NottiNative,
+} from './types';
 
 /** The part of NSDictionary the mapping reads. */
 interface DictionaryLike {
@@ -31,7 +36,7 @@ function toRecord(value: unknown): { [key: string]: string } {
 }
 
 /** NottiObjC.swift: `title`/`body` absent when the push has none, `data` a string map. */
-function toPayload(dictionary: unknown): NotificationPayload {
+function toPayload(dictionary: unknown): DeliveredNotificationPayload {
   if (!isDictionary(dictionary)) return { title: null, body: null, data: {} };
   return {
     title: str(dictionary.objectForKey('title')),
